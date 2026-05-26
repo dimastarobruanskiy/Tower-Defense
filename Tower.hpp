@@ -2,17 +2,18 @@
 #include <SFML/Graphics.hpp>
 #include <vector>
 #include "Enemy.hpp"
-#include "Projectile.hpp" // Підключаємо снаряди
+#include "Projectile.hpp"
 
 class Tower {
 public:
-    sf::RectangleShape shape;
+    // ЗАМІНА: RectangleShape -> Sprite
+    sf::Sprite sprite;
     float range;
     float damage;
     sf::Clock fireTimer;
     float fireRate;
 
-    Tower(float x, float y);
-    // Тепер вежа приймає ще й вектор снарядів, щоб створювати їх
+    // Конструктор приймає текстуру
+    Tower(float x, float y, const sf::Texture& texture);
     void update(std::vector<Enemy>& enemies, std::vector<Projectile>& projectiles);
 };

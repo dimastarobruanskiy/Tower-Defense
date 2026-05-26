@@ -2,37 +2,49 @@
 #include <algorithm>
 #include <iostream>
 
-Game::Game() : window(sf::VideoMode({ 800, 600 }), "Tower Defense Prototype") {
+// ВИПРАВЛЕНО: Додано ініціалізацію спрайтів текстурами у списку ініціалізації
+Game::Game() :
+    window(sf::VideoMode({ 800, 600 }), "Tower Defense Visual Update"),
+    grassSprite(grassTexture),
+    pathSprite(pathTexture)
+{
     window.setFramerateLimit(60);
+
+    // Наш старий маршрут (точки поворотів)
     path = { {0.f, 300.f}, {200.f, 300.f}, {200.f, 100.f}, {600.f, 100.f}, {600.f, 500.f}, {800.f, 500.f} };
 
-    if (!font.openFromFile("arial.ttf")) {
-        std::cerr << "Помилка: не вдалося завантажити шрифт arial.ttf!" << std::endl;
+    // 1. ЗАВАНТАЖЕННЯ АСЕТІВ
+    if (!font.openFromFile("arial.ttf") ||
+        !grassTexture.loadFromFile("grass.png") ||
+        !pathTexture.loadFromFile("path.png") ||
+        !towerTexture.loadFromFile("tower.png") ||
+        !enemyTexture.loadFromFile("enemy.png"))
+    {
+        std::cerr << "Помилка: не вдалося завантажити один з файлів (шрифт або картинки)!" << std::endl;
+        // У реальному проєкті краще закрити програму, якщо асети не завантажились
     }
 
-    // Налаштування кнопки перезапуску
-    restartButton.setSize({ 260.f, 60.f });
-    restartButton.setFillColor(sf::Color(200, 50, 50)); // Червонувата кнопка
-    restartButton.setOrigin({ 130.f, 30.f });              // Центруємо origin кнопки
-    restartButton.setPosition({ 400.f, 420.f });           // Розміщуємо трохи нижче центру екрана
+    // 2. Налаштування текстур фону (вмикаємо повторення для зациклення)
+    grassTexture.setRepeated(true);
+    pathTexture.setRepeated(true); // якщо картинка стежки теж безшовна
 
-    // Запускаємо початкову ініціалізацію змінних
+    // Налаштування UI (без змін)
+    restartButton.setSize({ 260.f, 60.f });
+    restartButton.setFillColor(sf::Color(150, 0, 0, 200)); // Напівпрозорий червоний
+    restartButton.setOrigin({ 130.f, 30.f });
+    restartButton.setPosition({ 400.f, 420.f });
+
     restartGame();
 }
 
 void Game::restartGame() {
-    // Очищаємо всі ігрові об'єкти
     enemies.clear();
     towers.clear();
     projectiles.clear();
-
-    // Скидаємо лічильники та стани
     enemiesSpawned = 0;
-    totalEnemies = 20;
+    totalEnemies = 20; // Можна збільшити складність
     isGameWon = false;
     isGameLost = false;
-
-    // Перезапускаємо таймер спавну
     spawnTimer.restart();
 }
 
@@ -54,15 +66,14 @@ void Game::processEvents() {
             if (mousePressed->button == sf::Mouse::Button::Left) {
                 sf::Vector2f mousePos(static_cast<float>(mousePressed->position.x), static_cast<float>(mousePressed->position.y));
 
-                // Якщо гра завершена (виграш або програш), перевіряємо клік по кнопці
                 if (isGameWon || isGameLost) {
                     if (restartButton.getGlobalBounds().contains(mousePos)) {
                         restartGame();
                     }
                 }
-                // Якщо гра ще триває — ставимо вежу
                 else {
-                    towers.push_back(Tower(mousePos.x, mousePos.y));
+                    // Передаємо текстуру вежі
+                    towers.push_back(Tower(mousePos.x, mousePos.y, towerTexture));
                 }
             }
         }
@@ -70,23 +81,21 @@ void Game::processEvents() {
 }
 
 void Game::update() {
-    // Якщо гра вже завершилась — зупиняємо оновлення логіки
     if (isGameWon || isGameLost) return;
 
-    // Спавн ворогів
-    if (spawnTimer.getElapsedTime().asSeconds() > 1.5f && enemiesSpawned < totalEnemies) {
-        enemies.push_back(Enemy(path[0].x, path[0].y));
+    if (spawnTimer.getElapsedTime().asSeconds() > 1.0f && enemiesSpawned < totalEnemies) {
+        // Передаємо текстуру ворога
+        enemies.push_back(Enemy(path[0].x, path[0].y, enemyTexture));
         enemiesSpawned++;
         spawnTimer.restart();
     }
 
     for (auto& enemy : enemies) {
         enemy.update(path);
-
-        // ПЕРЕВІРКА НА ПРОГРАШ: якщо ворог дійшов до кінцевої точки маршруту
-        if (enemy.currentWaypoint >= path.size()) {
+        // Перевірка на поразку (беремо позицію спрайту)
+        if (enemy.sprite.getPosition().x >= 800.f) {
             isGameLost = true;
-            return; // Одразу виходимо, гру закінчено
+            return;
         }
     }
 
@@ -104,53 +113,88 @@ void Game::update() {
     projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(),
         [](const Projectile& p) { return !p.isActive; }), projectiles.end());
 
-    // Перевірка на виграш
     if (enemiesSpawned == totalEnemies && enemies.empty()) {
         isGameWon = true;
     }
 }
 
-void Game::render() {
-    window.clear(sf::Color(50, 150, 50));
+// НОВА допоміжна функція для малювання мапи
+void Game::renderBackground() {
+    // 1. Замощуємо весь екран травою
+    // ВИПРАВЛЕНО: Додано подвійні фігурні дужки {{x, y}, {w, h}} для SFML 3
+    grassSprite.setTextureRect({ {0, 0}, {800, 600} });
+    window.draw(grassSprite);
 
+    // 2. Малюємо стежку
+    // Алгоритм спрощений: малюємо прямі лінії між точками path за допомогою спрайту стежки
+    for (size_t i = 0; i < path.size() - 1; ++i) {
+        sf::Vector2f start = path[i];
+        sf::Vector2f end = path[i + 1];
+
+        // Визначаємо, горизонтальна лінія чи вертикальна
+        if (start.y == end.y) { // Горизонтальна
+            float minX = std::min(start.x, end.x);
+            float width = std::abs(end.x - start.x);
+            // ВИПРАВЛЕНО: Додано подвійні фігурні дужки
+            pathSprite.setTextureRect({ {0, 0}, {static_cast<int>(width), static_cast<int>(tileSize)} });
+            pathSprite.setOrigin({ 0, tileSize / 2.0f }); // Origin зліва по центру
+            pathSprite.setPosition({ minX, start.y });
+            window.draw(pathSprite);
+        }
+        else if (start.x == end.x) { // Вертикальна
+            float minY = std::min(start.y, end.y);
+            float height = std::abs(end.y - start.y);
+            // ВИПРАВЛЕНО: Додано подвійні фігурні дужки
+            pathSprite.setTextureRect({ {0, 0}, {static_cast<int>(tileSize), static_cast<int>(height)} });
+            pathSprite.setOrigin({ tileSize / 2.0f, 0 }); // Origin зверху по центру
+            pathSprite.setPosition({ start.x, minY });
+            window.draw(pathSprite);
+        }
+    }
+}
+
+void Game::render() {
+    window.clear(); // Фон тепер малює renderBackground
+
+    // Спочатку малюємо фон і стежку
+    renderBackground();
+
+    // Потім усе інше поверх них
     for (auto& tower : towers) {
-        window.draw(tower.shape);
+        window.draw(tower.sprite);
     }
 
     for (auto& enemy : enemies) {
-        window.draw(enemy.shape);
+        window.draw(enemy.sprite);
         window.draw(enemy.hpBarBackground);
         window.draw(enemy.hpBarForeground);
     }
 
     for (auto& proj : projectiles) {
-        window.draw(proj.shape);
+        window.draw(proj.shape); // Снаряди поки залишаємо жовтими колами
     }
 
-    // ЕКРАН КІНЦЯ ГРИ (Виграш або Програш)
     if (isGameWon || isGameLost) {
-        // 1. Малюємо головний текст стану
-        sf::Text endText(font, isGameWon ? L"Ви виграли!" : L"Ви програли!");
+        sf::Text endText(font, isGameWon ? L"Ви виграли!" : L"Базу знищено!");
         endText.setCharacterSize(60);
         endText.setFillColor(sf::Color::White);
+        endText.setOutlineColor(sf::Color::Black); // Додамо обводку для читаємості на траві
+        endText.setOutlineThickness(2.f);
 
         sf::FloatRect textRect = endText.getLocalBounds();
         endText.setOrigin({ textRect.position.x + textRect.size.x / 2.0f, textRect.position.y + textRect.size.y / 2.0f });
-        endText.setPosition({ 400.f, 250.f }); // Трохи вище центру екрана
+        endText.setPosition({ 400.f, 250.f });
 
         window.draw(endText);
-
-        // 2. Малюємо кнопку перезапуску
         window.draw(restartButton);
 
-        // 3. Малюємо текст на кнопці
         sf::Text buttonText(font, L"Спробувати ще раз");
         buttonText.setCharacterSize(22);
         buttonText.setFillColor(sf::Color::White);
 
         sf::FloatRect btnTxtRect = buttonText.getLocalBounds();
         buttonText.setOrigin({ btnTxtRect.position.x + btnTxtRect.size.x / 2.0f, btnTxtRect.position.y + btnTxtRect.size.y / 2.0f });
-        buttonText.setPosition(restartButton.getPosition()); // Точно по центру кнопки
+        buttonText.setPosition(restartButton.getPosition());
 
         window.draw(buttonText);
     }

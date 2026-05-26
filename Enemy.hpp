@@ -4,14 +4,17 @@
 
 class Enemy {
 public:
-    sf::CircleShape shape;
-    sf::RectangleShape hpBarBackground; // Червоний фон
-    sf::RectangleShape hpBarForeground; // Зелена смужка
+    // ЗАМІНА: замість CircleShape використовуємо Sprite
+    sf::Sprite sprite;
+
+    sf::RectangleShape hpBarBackground;
+    sf::RectangleShape hpBarForeground;
     float maxHp;
     float hp;
     float speed;
     int currentWaypoint;
 
-    Enemy(float startX, float startY);
+    // Конструктор тепер приймає посилання на текстуру
+    Enemy(float startX, float startY, const sf::Texture& texture);
     void update(const std::vector<sf::Vector2f>& path);
 };
